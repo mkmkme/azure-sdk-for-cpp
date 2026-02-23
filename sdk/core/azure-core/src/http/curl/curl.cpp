@@ -51,9 +51,9 @@
 #if defined(USE_OPENSSL_3)
 #include <openssl/http.h>
 #endif
-#if defined(USE_OPENSSL_1)
+#if defined(USE_OPENSSL_1) && !defined(OPENSSL_IS_BORINGSSL)
 #include <openssl/ocsp.h>
-#endif // defined(USE_OPENSSL_1)
+#endif // defined(USE_OPENSSL_1) && !defined(OPENSSL_IS_BORINGSSL)
 #include <openssl/safestack.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -1538,12 +1538,12 @@ namespace Azure { namespace Core {
     {
       using type = _internal::BasicUniqueHandle<BIO, BIO_free_all>;
     };
-#if defined(USE_OPENSSL_1)
+#if defined(USE_OPENSSL_1) && !defined(OPENSSL_IS_BORINGSSL)
     template <> struct UniqueHandleHelper<OCSP_REQ_CTX>
     {
       using type = _internal::BasicUniqueHandle<OCSP_REQ_CTX, OCSP_REQ_CTX_free>;
     };
-#endif // USE_OPENSSL_1
+#endif // USE_OPENSSL_1 && !OPENSSL_IS_BORINGSSL
 
     template <> struct UniqueHandleHelper<STACK_OF(X509_CRL)>
     {
@@ -1610,7 +1610,7 @@ namespace Azure { namespace Core {
 #if defined(USE_OPENSSL_3)
         crl = Azure::Core::_detail::MakeUniqueHandle(
             X509_CRL_load_http, url.c_str(), nullptr, nullptr, 5);
-#else
+#elif !defined(OPENSSL_IS_BORINGSSL)
         std::string host, port, path;
         int use_ssl;
         {
@@ -2012,6 +2012,7 @@ namespace Azure { namespace Core {
         return crlStack.release();
       }
 
+#if !defined(OPENSSL_IS_BORINGSSL)
       int GetOpenSSLContextConnectionIndex()
       {
         static int openSslConnectionIndex = -1;
@@ -2032,6 +2033,7 @@ namespace Azure { namespace Core {
         }
         return openSslLastVerifyFunctionIndex;
       }
+#endif // !OPENSSL_IS_BORINGSSL
     } // namespace
   } // namespace Http
 }} // namespace Azure::Core
@@ -2116,6 +2118,7 @@ int CurlConnection::VerifyCertificateError(int ok, X509_STORE_CTX* storeContext)
 
   if (ok)
   {
+#if !defined(OPENSSL_IS_BORINGSSL)
     // We've done our stuff, call the pre-existing callback.
     auto existingCallback = reinterpret_cast<X509_STORE_CTX_verify_cb>(
         X509_STORE_get_ex_data(certStore, GetOpenSSLContextLastVerifyFunction()));
@@ -2123,6 +2126,7 @@ int CurlConnection::VerifyCertificateError(int ok, X509_STORE_CTX* storeContext)
     {
       ok = existingCallback(ok, storeContext);
     }
+#endif // !OPENSSL_IS_BORINGSSL
   }
   return (ok);
 }
@@ -2142,7 +2146,7 @@ int CurlConnection::SslCtxCallback(CURL*, void* sslctx)
   X509_VERIFY_PARAM* verifyParam = X509_STORE_get0_param(certStore);
   if (m_enableCrlValidation)
   {
-
+#if !defined(OPENSSL_IS_BORINGSSL)
     // Store our connection handle in the store extended data so it can be retrieved
     // in later callbacks. This allows setting options on a per-connection basis.
     X509_STORE_set_ex_data(certStore, GetOpenSSLContextConnectionIndex(), this);
@@ -2163,6 +2167,7 @@ int CurlConnection::SslCtxCallback(CURL*, void* sslctx)
 
       return thisConnection->VerifyCertificateError(ok, storeContext);
     });
+#endif // !OPENSSL_IS_BORINGSSL
   }
   else
   {
